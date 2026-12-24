@@ -1,134 +1,130 @@
 # Codex GitHub Workflows
 
-Use Codex to draft or file a GitHub issue, then let GitHub link the pull request
-that resolves it. The two tools work independently. The issue number in the
-branch name connects them.
+Two user-level Codex skills handle issue filing and issue-based pull requests
+in any checkout. Install them once on the machine where Codex runs. Target
+repositories need no workflow files, Git hooks, tokens in Secrets, or changes
+to their source tree.
 
-| Tool | Where it runs | What it does |
-| --- | --- | --- |
-| [`$github-issue`](skills/github-issue/SKILL.md) | In your local Codex session | Drafts an issue in chat or files it with GitHub CLI and returns the URL. |
-| [Link pull request to issue](.github/workflows/link-issue.yml) | In GitHub Actions in each repository where you install it | Adds a native closing link for a same-repository PR from an issue branch. It leaves the PR description intact. |
+| Skill | What happens |
+| --- | --- |
+| [`$github-issue`](skills/github-issue/SKILL.md) | Codex drafts an issue in chat or submits it through GitHub CLI and returns the URL. |
+| [`$github-pr`](skills/github-pr/SKILL.md) | Codex includes each source issue in the PR description when creating the PR, then verifies the closing links. |
 
-## Example from issue to merge
+## From issue to merge
 
-1. In the checkout where you want to file an issue, ask Codex to
-   `$github-issue draft a bug report for uploads that time out after 30 seconds.`
-2. Review the draft. To publish it, ask
-   `$github-issue file that draft in example/client with the bug label.`
-   Suppose GitHub returns issue **#42**.
-3. Create a branch in that repository with `git switch -c issue-42-upload-timeout`.
-   Make the fix, push the branch, and open a PR against the default branch.
-4. Wait for **Link pull request to issue** to finish. Check the **Development**
-   section of issue #42 for your PR before merging.
-5. Merge the PR into the default branch. GitHub closes the linked issue when
-   [automatic issue closure](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-auto-closing-issues)
-   is enabled.
+1. Ask Codex to `Draft an issue about uploads timing out after 30 seconds.`
+2. Review the draft and ask `File it in example/client with the bug label.`
+   Suppose the resulting issue is #42.
+3. Work on the fix on any branch, for example `feature/upload-timeout`.
+   When ready, ask `Open a PR for the fix to issue #42.`
+4. Codex prepares the description with a standalone `Closes #42` line. It
+   submits the PR once and checks GitHub's list of closing references for the
+   exact issue. It reports the URL and whether the link was verified.
+5. When the PR merges into the default branch, GitHub applies its built-in
+   [issue closure setting](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/managing-repository-settings/managing-auto-closing-issues).
 
-The skill stops after drafting or filing. You choose when to create a branch,
-open a PR, and merge. The workflow can also link issues filed outside Codex.
+The user-level rule below tells Codex to use the PR skill without needing to
+name it on each request. The issue can come from the conversation, an explicit
+issue URL, or a clear branch name such as `issue-42-retry` or `issue/42`.
+Ordinary PRs without a source issue stay on the usual path. PRs opened
+independently of Codex are outside the scope of these skills.
 
-## Install the Codex skill
+## Install once per Codex user
 
-You need Codex, a POSIX shell, and the [GitHub CLI](https://cli.github.com/).
-Run `gh auth status` to check the active account. Use `gh auth login` if needed.
-Clone this private repository with an account that has access.
+You need Git, a POSIX shell, [GitHub CLI](https://cli.github.com/) authenticated
+for the target repositories, and Python 3.10 or newer with `docopt-ng`. Check
+the account with `gh auth status`. Use `gh auth login` if needed.
 
 ```sh
 gh repo clone nigeldaniels/codex-github-workflows
 cd codex-github-workflows
+/usr/bin/python3 -c 'import docopt'
 ```
 
-For a first installation, run these commands from the clone's root. They copy
-the skill to the path used in its example and leave an existing copy alone.
+If the import fails, install `docopt-ng>=0.9,<1` in an appropriate Python
+environment and use that interpreter in the PR skill's example. The issue
+skill only requires the shell and GitHub CLI.
+
+For a first installation, run this from the clone's root. It leaves existing
+skill directories alone. To update a previous installation, compare the local
+copies before replacing them.
 
 ```sh
 skills_dir="${CODEX_HOME:-$HOME/.codex}/skills"
 mkdir -p "$skills_dir"
-if [ ! -e "$skills_dir/github-issue" ] && [ ! -L "$skills_dir/github-issue" ]; then
-  cp -R skills/github-issue "$skills_dir/"
-fi
+for name in github-issue github-pr; do
+  if [ ! -e "$skills_dir/$name" ] && [ ! -L "$skills_dir/$name" ]; then
+    cp -R "skills/$name" "$skills_dir/"
+  fi
+done
 ```
 
-If your Codex installation discovers user skills in
-[`~/.agents/skills`](https://developers.openai.com/codex/skills/) and the skill
-is missing, link the copy there. Skip this step if `$github-issue` already appears.
+Add the following section once to the user-level
+[`AGENTS.md`](https://developers.openai.com/codex/guides/agents-md/) in your
+Codex home, normally `~/.codex/AGENTS.md`. Adjust the path for custom Codex
+homes. Preserve existing instructions. Start a fresh Codex session.
+
+```markdown
+## GitHub issues and pull requests
+
+Use `$github-issue` to draft or file GitHub issues. Whenever opening a PR that
+resolves an issue, use `$github-pr` from `~/.codex/skills/github-pr/SKILL.md`.
+Carry the issue from the task across branches and worktrees. Include a closing
+reference in the PR body at creation and verify the closing link before
+reporting success. Respect requests to leave an issue open. Do not add
+workflows or hooks to the target repository for this.
+```
+
+If the skills are missing from the selector on a client that discovers user
+skills in [`~/.agents/skills`](https://developers.openai.com/codex/skills/),
+link the two installed skill folders there. Avoid duplicate copies.
+
+## How the helpers work
+
+The [issue helper](skills/github-issue/scripts/create-issue.sh) passes the
+Markdown to [`gh issue create`](https://cli.github.com/manual/gh_issue_create)
+on standard input. A draft stays in chat. When filing, Codex uses the named
+repository or resolves it from the checkout and asks if the target is unclear.
+
+The [PR helper](skills/github-pr/scripts/create_pr.py) takes the target
+repository, pushed source branch, title and one or more issue numbers. The
+following example creates a real PR when run with valid arguments.
 
 ```sh
-mkdir -p "$HOME/.agents/skills"
-link="$HOME/.agents/skills/github-issue"
-if [ ! -e "$link" ] && [ ! -L "$link" ]; then
-  ln -s "${CODEX_HOME:-$HOME/.codex}/skills/github-issue" "$link"
-fi
+/usr/bin/python3 "${CODEX_HOME:-$HOME/.codex}/skills/github-pr/scripts/create_pr.py" \
+  --repo=example/client --head=feature/upload-timeout --issue=42 \
+  --title='Retry interrupted uploads' <<'PR_BODY'
+Retry transient timeouts and preserve the current upload offset.
+
+Tested with a forced timeout and a successful retry.
+PR_BODY
 ```
 
-The skill uses the repository you name or resolves it from the current checkout.
-If the target is ambiguous, it asks. A draft stays in chat. A filing request
-runs the [shell helper](skills/github-issue/scripts/create-issue.sh) once, passing
-the Markdown on standard input to [`gh issue create`](https://cli.github.com/manual/gh_issue_create).
-You can request labels and assignees. If a request times out, check the target
-repository for the issue before retrying to avoid a duplicate.
+- Repeat `--issue` for each fully resolved issue. The helper deduplicates
+  numbers and checks up to ten issues in the target repository before writing.
+  Pass `--draft` to open a draft PR.
+- It resolves the default branch, validates any explicit `--base`, and calls
+  [`gh pr create`](https://cli.github.com/manual/gh_pr_create) once. The
+  closing lines precede the supplied Markdown so code fences cannot hide them.
+- A read-only GraphQL query checks the PR base and closing issue IDs. Each
+  CLI call times out after 30 seconds. There is no automatic write retry.
+- The helper stops if a requested base differs from the default branch.
+  Codex can still open a PR to the requested branch with an ordinary issue
+  reference and explain why it will not close automatically. For cross-repository
+  issues, use the [qualified closing syntax](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
+  in the PR description.
 
-## Install the PR workflow
+## Troubleshooting
 
-Enable GitHub Actions and Issues in the target repository. Copy both files
-below into that repository at the same relative paths, review them, and merge
-them into its default branch. Installing the local skill alone has no effect on
-a repository's Actions workflows.
+If submission times out, look for an existing issue or PR before retrying.
+If a PR was created but the link could not be verified, the helper prints the
+PR URL and exits with status 2. Inspect the existing PR's description and
+Development section before merging. Keep the closing line when editing the PR.
 
-| File | Purpose |
-| --- | --- |
-| [`.github/workflows/link-issue.yml`](.github/workflows/link-issue.yml) | Selects PR events, sets token permissions, and runs the trusted script. |
-| [`scripts/link_issue.py`](scripts/link_issue.py) | Reads the event, validates the PR and issue, and adds or reuses the closing link. |
+Earlier versions used a GitHub Actions workflow. This version handles the
+link at creation in Codex. No repository installation step is required.
 
-The job uses a GitHub-hosted Ubuntu runner, Python 3.10 or newer, GitHub CLI,
-and the built-in `GITHUB_TOKEN`. Its permissions are read access to contents and
-write access to issues and pull requests. The Python script uses the standard
-library. The packages in `requirements-test.txt` are only for local tests.
-
-### Branch names and scope
-
-| Source branch or PR | Result |
-| --- | --- |
-| `issue-42`, `issue-42-upload-timeout`, `issue/42`, `issue/42-upload-timeout` | Looks up issue #42 in the PR's repository. |
-| `feature/42`, `issue-042`, `issue-42abc`, `issue/42/more` | Skips the PR. The prefix must be lowercase, followed by a positive number and an optional hyphenated description without slashes. |
-| Fork or PR targeting a non-default branch | Skips the PR. Retargeting a same-repository PR to the default branch triggers another check. |
-| The issue already has a closing link to this PR | Keeps the link without writing again. |
-
-For a fork, a different naming convention, or additional issues, put a
-[closing reference](https://docs.github.com/en/issues/tracking-your-work-with-issues/using-issues/linking-a-pull-request-to-an-issue)
-such as `Closes #42` in the PR description when targeting the default branch.
-The hook does not infer issue numbers from the PR title, commit messages, or
-conversation history.
-
-### What the hook verifies
-
-On `opened`, `reopened`, and `edited` events, the workflow groups runs by PR
-number. The [`pull_request_target` event](https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows#pull_request_target)
-lets the job run the script from the default-branch commit. Keep this checkout
-pinned to `github.sha` because the job has write permissions.
-
-The script makes one GraphQL lookup to recheck the open PR, source repository,
-branch names, issue identity, and existing links. It skips stale events. If a
-link is needed, it makes one more call to
-[`addCloseIssueReferences`](https://docs.github.com/en/graphql/reference/issues#addcloseissuereferences)
-and verifies that GitHub returned the requested issue with the expected PR.
-Each GitHub CLI call has a 30-second timeout. The job has a two-minute limit.
-
-### Troubleshooting
-
-- **No run or skipped job** — Check the source repository, branch spelling,
-  target branch, and workflow installation. For a PR opened before installation,
-  editing its description triggers a check.
-- **Failed job** — Check the Actions log, token permissions, and issue number.
-  A PR number cannot stand in for an issue. If GitHub did not confirm the link,
-  inspect the issue's Development section before rerunning the job.
-- **Issue still open after merge** — Check whether the link existed before the
-  merge, the PR reached the default branch, and automatic closure was enabled.
-  The workflow does not block merges or close issues retroactively.
-
-## Run the tests
-
-Use Python 3.10 or newer and a POSIX shell from this repository's root.
+## Tests
 
 ```sh
 python3 -m venv .venv
@@ -136,7 +132,6 @@ python3 -m venv .venv
 .venv/bin/python -m pytest -q
 ```
 
-The [tests](tests/) use a fake GitHub CLI and simulated API responses. They
-check Markdown and argument handling, branch matching, stale events, existing
-links, API errors, and the workflow's checkout and permissions. Running them
-does not create issues, modify PRs, or require a GitHub token.
+The [tests](tests/) use a fake GitHub CLI or mock the subprocess boundary.
+They cover Markdown, argument handling, issue identity, default branches,
+duplicate prevention, timeouts and verification without sending writes.
