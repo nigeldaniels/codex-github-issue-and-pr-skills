@@ -1,4 +1,4 @@
-# Codex GitHub Workflows
+# Codex GitHub Issue and PR Skills
 
 Two user-level Codex skills handle issue filing and issue-based pull requests
 in any checkout. Install them once on the machine where Codex runs. Target
@@ -36,8 +36,8 @@ for the target repositories, and Python 3.10 or newer with `docopt-ng`. Check
 the account with `gh auth status`. Use `gh auth login` if needed.
 
 ```sh
-gh repo clone nigeldaniels/codex-github-workflows
-cd codex-github-workflows
+gh repo clone nigeldaniels/codex-github-issue-and-pr-skills
+cd codex-github-issue-and-pr-skills
 /usr/bin/python3 -c 'import docopt'
 ```
 
