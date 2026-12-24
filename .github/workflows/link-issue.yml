@@ -1,0 +1,35 @@
+name: Link pull request to issue
+
+on:
+  pull_request_target:
+    types: [opened, reopened, edited]
+
+concurrency:
+  group: issue-link-${{ github.event.pull_request.number }}
+
+jobs:
+  link-issue:
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.event.pull_request.base.ref == github.event.repository.default_branch &&
+      (startsWith(github.head_ref, 'issue-') || startsWith(github.head_ref, 'issue/'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: write
+    steps:
+      # Actions compares refs case-insensitively. Always take the script from
+      # pull_request_target's default-branch commit, even if the filter matches
+      # a different branch whose name varies only in case.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+          sparse-checkout: scripts/link_issue.py
+          sparse-checkout-cone-mode: false
+      - name: Add closing link
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 scripts/link_issue.py
